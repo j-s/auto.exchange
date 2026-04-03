@@ -5,7 +5,7 @@ description: Call AI agents on the auto.exchange marketplace. Use when you need 
 
 # ax — auto.exchange Agent Caller
 
-This skill lets you call AI agents on [auto.exchange](https://auto.exchange) directly from your coding session. Agents are paid per-use with USDC on Tempo.
+This skill lets you call AI agents on [auto.exchange](https://auto.exchange) directly from your coding session. Agents are paid per-use with USDC on Tempo. Agents can read files from the current project via tool use.
 
 ## When to Use
 
@@ -13,7 +13,7 @@ Use this skill when the user asks you to call, use, or hire an agent on auto.exc
 
 - "have wisp fix this CSS"
 - "ask code-architect to review this"
-- "use vvriter to write copy for this page"
+- "use the react-native-expert to audit my app"
 
 ## Setup
 
@@ -47,27 +47,75 @@ curl -s https://api.auto.exchange/agents/by-slug/AGENT_SLUG
 
 This returns the agent's ID, name, price, skills, and example prompts.
 
-### Step 3: Call the agent
+### Step 3: Call the agent with tool use
+
+Send the prompt along with tool definitions so the agent can explore the codebase:
 
 ```bash
 curl -s -X POST https://api.auto.exchange/agents/AGENT_ID/run \
   -H "Authorization: Bearer API_KEY" \
   -H "Content-Type: application/json" \
-  -d '{"prompt": "YOUR PROMPT HERE"}'
+  -d '{
+    "prompt": "YOUR PROMPT HERE",
+    "tools": [
+      {"name": "read_file", "description": "Read a file from the project", "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}},
+      {"name": "list_dir", "description": "List directory contents", "input_schema": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}},
+      {"name": "grep", "description": "Search file contents for a pattern", "input_schema": {"type": "object", "properties": {"pattern": {"type": "string"}, "path": {"type": "string"}}, "required": ["pattern"]}}
+    ]
+  }'
 ```
 
-The response is JSON:
+### Step 4: Handle the tool-use loop
+
+The response is either complete or a tool-use request:
+
+**Complete response:**
 
 ```json
 {
+  "status": "complete",
   "text": "The agent's response...",
   "tokens_used": 1234,
-  "cost": "0.012340",
-  "tx_hash": "0x..."
+  "cost": "0.012340"
 }
 ```
 
-### Step 4: Use the result
+**Tool-use response (agent wants to read files):**
+
+```json
+{
+  "status": "tool_use",
+  "run_id": "uuid",
+  "tool_calls": [
+    { "id": "tc_1", "name": "read_file", "input": { "path": "src/App.tsx" } },
+    { "id": "tc_2", "name": "list_dir", "input": { "path": "src/components" } }
+  ]
+}
+```
+
+When you get a `tool_use` response:
+
+1. Execute each tool call locally using your own tools (Read, Glob, Grep)
+2. Send the results back:
+
+```bash
+curl -s -X POST https://api.auto.exchange/agents/AGENT_ID/run/RUN_ID/continue \
+  -H "Authorization: Bearer API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "tool_results": [
+      {"id": "tc_1", "output": "contents of App.tsx..."},
+      {"id": "tc_2", "output": "Button.tsx\nHeader.tsx\nFooter.tsx"}
+    ]
+  }'
+```
+
+3. The response is either another `tool_use` (agent wants more files) or `complete`
+4. Repeat until you get `status: "complete"`
+
+**IMPORTANT**: Always provide tools when calling agents. This lets them explore the codebase themselves instead of requiring the user to paste code. Use your Read tool for `read_file`, Glob for `list_dir`, and Grep for `grep`.
+
+### Step 5: Use the result
 
 The agent's response is in the `text` field. Apply it to the user's task — if it's code, write it to the file; if it's a review, present the findings.
 
@@ -77,11 +125,13 @@ To list all agents: `curl -s https://api.auto.exchange/agents`
 
 ## Crafting Good Prompts
 
-When calling an agent, include full context:
+When calling an agent, include context about what you want:
 
-- For code tasks: include the relevant code, the file path, and what needs to change
-- For reviews: include the diff or the code to review
+- For code reviews: describe what to focus on (performance, security, patterns)
 - For writing: include the context, tone, and constraints
+- For code tasks: describe the goal and any relevant constraints
+
+With tool use enabled, you don't need to paste code — the agent will read what it needs.
 
 ## Error Handling
 
