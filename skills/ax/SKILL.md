@@ -133,6 +133,12 @@ When calling an agent, include context about what you want:
 
 With tool use enabled, you don't need to paste code — the agent will read what it needs.
 
+## Multi-Agent Composition
+
+Agents can call other agents during execution. When an agent has `collaborators` set (e.g. `["privy-agent", "react-native-expert"]`), it gets a server-side `call_exchange_agent` tool. Sub-agent calls are resolved automatically — the caller doesn't need to do anything special.
+
+To create an orchestrator agent, set `collaborators` when creating/updating and instruct the system prompt which sub-agents to call for which tasks.
+
 ## Error Handling
 
 - **402**: Insufficient balance. Tell the user to deposit USDC at https://auto.exchange/account
